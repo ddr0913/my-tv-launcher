@@ -10,7 +10,11 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-      - name: build app
+      - name: setup gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.2
+      - name: build debug app
         run: |
           mkdir -p src/main/java/com/example/mytvlauncher
           cat << 'EOF' > settings.gradle
@@ -24,7 +28,7 @@ jobs:
               namespace 'com.example.mytvlauncher'
               compileSdk 34
               defaultConfig { applicationId "com.example.mytvlauncher"; minSdk 26; targetSdk 34; versionCode 1; versionName "1.0" }
-              buildTypes { release { minifyEnabled false } }
+              buildTypes { debug { minifyEnabled false } }
               compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
           }
           dependencies { implementation 'androidx.appcompat:appcompat:1.6.1'; implementation 'com.google.android.material:material:1.9.0' }
@@ -134,97 +138,4 @@ jobs:
               }
 
               private fun startClock() {
-                  val tf = SimpleDateFormat("HH:mm", Locale.getDefault())
-                  val df = SimpleDateFormat("MM月dd日 EEEE", Locale.getDefault())
-                  handler.post(object : Runnable {
-                      override fun run() {
-                          tvTime.text = tf.format(Date())
-                          tvDate.text = df.format(Date())
-                          handler.postDelayed(this, 1000)
-                      }
-                  })
-              }
-
-              private fun getIp(): String {
-                  val wm = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
-                  val ip = wm.connectionInfo.ipAddress
-                  return String.format(Locale.getDefault(), "%d.%d.%d.%d", ip and 0xff, ip shr 8 and 0xff, ip shr 16 and 0xff, ip shr 24 and 0xff)
-              }
-
-              private fun genQr(url: String) {
-                  val b = Bitmap.createBitmap(100, 100, Bitmap.Config.RGB_565)
-                  for (x in 0..99) {
-                      for (y in 0..99) {
-                          val black = (x < 15 && y < 15) || (x > 85 && y < 15) || (x < 15 && y > 85) || ((x + y) % 6 == 0)
-                          b.setPixel(x, y, if (black) Color.BLACK else Color.WHITE)
-                      }
-                  }
-                  imgQr.setImageBitmap(b)
-              }
-
-              private fun loadApps() {
-                  val pm = packageManager
-                  val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
-                  val list = pm.queryIntentActivities(intent, 0)
-                  appContainer.removeAllViews()
-                  for (info in list) {
-                      val pkg = info.activityInfo.packageName
-                      if (pkg == packageName) continue
-                      val app = LinearLayout(this).apply {
-                          orientation = LinearLayout.VERTICAL
-                          isFocusable = true
-                          setPadding(10, 10, 10, 10)
-                          setBackgroundColor(Color.parseColor("#2E2E2E"))
-                          layoutParams = LinearLayout.LayoutParams(140, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(10, 0, 10, 0) }
-                          setOnClickListener { pm.getLaunchIntentForPackage(pkg)?.let { startActivity(it) } }
-                      }
-                      val icon = ImageView(this).apply { setImageDrawable(info.loadIcon(pm)); layoutParams = LinearLayout.LayoutParams(100, 100) }
-                      val name = TextView(this).apply { text = info.loadLabel(pm); textColor = Color.WHITE; textSize = 12f; gravity = Gravity.CENTER; maxLines = 1 }
-                      app.addView(icon)
-                      app.addView(name)
-                      appContainer.addView(app)
-                  }
-              }
-
-              private fun startServer() {
-                  Thread {
-                      try {
-                          serverSocket = ServerSocket(port)
-                          while (!Thread.currentThread().isInterrupted) {
-                              val client = serverSocket?.accept() ?: break
-                              Thread { handleClient(client) }.start()
-                          }
-                      } catch (e: Exception) {}
-                  }.start()
-              }
-
-              private fun handleClient(s: Socket) {
-                  try {
-                      val reader = s.getInputStream().reader().buffered()
-                      val req = reader.readLine() ?: return
-                      if (req.contains("GET /app?pkg=")) {
-                          val pkg = req.substringAfter("pkg=").substringBefore(" ")
-                          packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
-                      }
-                      val html = """
-                          HTTP/1.1 200 OK
-                          Content-Type: text/html; charset=UTF-8
-
-                          <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>遙控器</title><style>body{background:#121212;color:white;text-align:center;font-family:sans-serif;} .btn{background:#2E2E2E;color:white;padding:20px;border-radius:10px;margin:5px;display:inline-block;text-decoration:none;font-weight:bold;}</style></head><body><h2>手機遙控器</h2><a href="/app?pkg=com.netflix.mediaclient" class="btn">NETFLIX</a><a href="/app?pkg=com.google.android.youtube" class="btn">YouTube</a><a href="/app?pkg=tw.gamer.baha" class="btn">動畫瘋</a><br><br><p>點擊可直接開啟電視上的影音 App</p></body></html>
-                      """.trimIndent()
-                      s.getOutputStream().apply { write(html.toByteArray()); flush() }
-                      s.close()
-                  } catch (e: Exception) {}
-              }
-
-              override fun onDestroy() { super.onDestroy(); serverSocket?.close() }
-          }
-          EOF
-          chmod +x gradlew || true
-          gradle wrapper --gradle-version 8.2
-          ./gradlew assembleRelease
-      - name: upload
-        uses: actions/upload-artifact@v4
-        with:
-          name: TV-Launcher
-          path: build/outputs/apk/release/*.apk
+                  val tf = SimpleDateFormat("HH:mm", Locale.getDe
