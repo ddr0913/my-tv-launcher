@@ -10,13 +10,11 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-      - name: setup android sdk
-        uses: android-actions/setup-android@v3
       - name: setup gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.2
-      - name: build app
+      - name: build debug app
         run: |
           mkdir -p app/src/main/java/com/example/mytvlauncher
           cat << 'EOF' > settings.gradle
@@ -33,9 +31,8 @@ jobs:
           android {
               namespace 'com.example.mytvlauncher'
               compileSdk 34
-              defaultConfig { applicationId "com.example.mytvlauncher"; minSdk 26; targetSdk 34; versionCode 1; versionName "1.0" }
+              defaultConfig { applicationId "com.example.mytvlauncher" }
               buildTypes { debug { minifyEnabled false } }
-              compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
           }
           dependencies { implementation 'androidx.appcompat:appcompat:1.6.1'; implementation 'com.google.android.material:material:1.9.0' }
           EOF
@@ -138,3 +135,11 @@ jobs:
                   startClock()
                   val ip = getIp()
                   tvIp.text = "http://$ip:$port"
+                  genQr("http://$ip:$port")
+                  loadApps()
+                  startServer()
+              }
+
+              private fun startClock() {
+                  val tf = SimpleDateFormat("HH:mm", Locale.getDefault())
+              
