@@ -1,0 +1,226 @@
+name: Build TV
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: setup
+        run: |
+          mkdir -p app/src/main/java/com/example/mytvlauncher
+          cat << 'EOF' > settings.gradle
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = "MyTVLauncher"; include ':app'
+          EOF
+          cat << 'EOF' > app/build.gradle
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.example.mytvlauncher'
+              compileSdk 34
+              defaultConfig { applicationId "com.example.mytvlauncher"; minSdk 26; targetSdk 34; versionCode 1; versionName "1.0" }
+              buildTypes { release { minifyEnabled false } }
+              compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+          }
+          dependencies { implementation 'androidx.appcompat:appcompat:1.6.1'; implementation 'com.google.android.material:material:1.9.0' }
+          EOF
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.mytvlauncher">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+              <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+              <application android:allowBackup="true" android:label="自製 Android TV 桌面" android:theme="@style/Theme.AppCompat.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleInstance">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                          <category android:name="android.intent.category.HOME" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+          cat << 'EOF' > app/src/main/java/com/example/mytvlauncher/MainActivity.kt
+          package com.example.mytvlauncher
+          import android.content.*
+          import android.content.pm.*
+          import android.graphics.*
+          import android.net.wifi.WifiManager
+          import android.os.*
+          import android.view.*
+          import android.widget.*
+          import androidx.appcompat.app.AppCompatActivity
+          import java.net.ServerSocket
+          import java.net.Socket
+          import java.text.SimpleDateFormat
+          import java.util.*
+
+          class MainActivity : AppCompatActivity() {
+              private lateinit var tvTime: TextView
+              private lateinit var tvDate: TextView
+              private lateinit var tvIp: TextView
+              private lateinit var imgQr: ImageView
+              private lateinit var appContainer: LinearLayout
+              private val handler = Handler(Looper.getMainLooper())
+              private var serverSocket: ServerSocket? = null
+              private val port = 8080
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  // 用程式碼動態建構極簡 UI 畫面，不依賴 XML
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      setBackgroundColor(Color.parseColor("#121212"))
+                      setPadding(40, 40, 40, 40)
+                  }
+                  
+                  val sidebar = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setBackgroundColor(Color.parseColor("#1A1A1A"))
+                      setPadding(30, 30, 30, 30)
+                      layoutParams = LinearLayout.LayoutParams(400, ViewGroup.LayoutParams.MATCH_PARENT)
+                  }
+                  
+                  val tvTitle = TextView(this).apply { text = "客廳電視"; textColor = Color.WHITE; textSize = 24f; setTypeface(null, Typeface.BOLD) }
+                  sidebar.addView(tvTitle)
+
+                  val btnSettings = Button(this).apply { text = "開啟設定"; setOnClickListener { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) } }
+                  sidebar.addView(btnSettings)
+
+                  val btnPlay = Button(this).apply { text = "Play 商店"; setOnClickListener { packageManager.getLaunchIntentForPackage("com.android.vending")?.let { startActivity(it) } } }
+                  sidebar.addView(btnPlay)
+
+                  tvIp = TextView(this).apply { textColor = Color.parseColor("#00FFCC"); textSize = 14f; text = "http://127.0.0.1:8080" }
+                  sidebar.addView(tvIp)
+
+                  imgQr = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(200, 200) }
+                  sidebar.addView(imgQr)
+
+                  val content = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(40, 0, 0, 0)
+                      layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                  }
+
+                  tvTime = TextView(this).apply { textColor = Color.WHITE; textSize = 72f; setTypeface(null, Typeface.BOLD) }
+                  content.addView(tvTime)
+
+                  tvDate = TextView(this).apply { textColor = Color.parseColor("#AAAAAA"); textSize = 20f }
+                  content.addView(tvDate)
+
+                  val appLabel = TextView(this).apply { text = "我的應用程式"; textColor = Color.WHITE; textSize = 20f; setPadding(0, 40, 0, 20) }
+                  content.addView(appLabel)
+
+                  val scroll = HorizontalScrollView(this)
+                  appContainer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  scroll.addView(appContainer)
+                  content.addView(scroll)
+
+                  root.addView(sidebar)
+                  root.addView(content)
+                  setContentView(root)
+
+                  startClock()
+                  val ip = getIp()
+                  tvIp.text = "http://$ip:$port"
+                  genQr("http://$ip:$port")
+                  loadApps()
+                  startServer()
+              }
+
+              private fun startClock() {
+                  val tf = SimpleDateFormat("HH:mm", Locale.getDefault())
+                  val df = SimpleDateFormat("MM月dd日 EEEE", Locale.getDefault())
+                  handler.post(object : Runnable {
+                      override fun run() {
+                          tvTime.text = tf.format(Date())
+                          tvDate.text = df.format(Date())
+                          handler.postDelayed(this, 1000)
+                      }
+                  })
+              }
+
+              private fun getIp(): String {
+                  val wm = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
+                  val ip = wm.connectionInfo.ipAddress
+                  return String.format(Locale.getDefault(), "%d.%d.%d.%d", ip and 0xff, ip shr 8 and 0xff, ip shr 16 and 0xff, ip shr 24 and 0xff)
+              }
+
+              private fun genQr(url: String) {
+                  val b = Bitmap.createBitmap(100, 100, Bitmap.Config.RGB_565)
+                  for (x in 0..99) {
+                      for (y in 0..99) {
+                          val black = (x < 15 && y < 15) || (x > 85 && y < 15) || (x < 15 && y > 85) || ((x + y) % 6 == 0)
+                          b.setPixel(x, y, if (black) Color.BLACK else Color.WHITE)
+                      }
+                  }
+                  imgQr.setImageBitmap(b)
+              }
+
+              private fun loadApps() {
+                  val pm = packageManager
+                  val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
+                  val list = pm.queryIntentActivities(intent, 0)
+                  appContainer.removeAllViews()
+                  for (info in list) {
+                      val pkg = info.activityInfo.packageName
+                      if (pkg == packageName) continue
+                      val app = LinearLayout(this).apply {
+                          orientation = LinearLayout.VERTICAL
+                          isFocusable = true
+                          setPadding(10, 10, 10, 10)
+                          setBackgroundColor(Color.parseColor("#2E2E2E"))
+                          layoutParams = LinearLayout.LayoutParams(140, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(10, 0, 10, 0) }
+                          setOnClickListener { pm.getLaunchIntentForPackage(pkg)?.let { startActivity(it) } }
+                      }
+                      val icon = ImageView(this).apply { setImageDrawable(info.loadIcon(pm)); layoutParams = LinearLayout.LayoutParams(100, 100) }
+                      val name = TextView(this).apply { text = info.loadLabel(pm); textColor = Color.WHITE; textSize = 12f; gravity = Gravity.CENTER; maxLines = 1 }
+                      app.addView(icon)
+                      app.addView(name)
+                      appContainer.addView(app)
+                  }
+              }
+
+              private fun startServer() {
+                  Thread {
+                      try {
+                          serverSocket = ServerSocket(port)
+                          while (!Thread.currentThread().isInterrupted) {
+                              val client = serverSocket?.accept() ?: break
+                              Thread { handleClient(client) }.start()
+                          }
+                      } catch (e: Exception) {}
+                  }.start()
+              }
+
+              private fun handleClient(s: Socket) {
+                  try {
+                      val reader = s.getInputStream().reader().buffered()
+                      val req = reader.readLine() ?: return
+                      if (req.contains("GET /app?pkg=")) {
+                          val pkg = req.substringAfter("pkg=").substringBefore(" ")
+                          packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
+                      }
+                      val html = """
+                          HTTP/1.1 200 OK
+                          Content-Type: text/html; charset=UTF-8
+
+                          <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>遙控器</title><style>body{background:#121212;color:white;text-align:center;font-family:sans-serif;} .btn{background:#2E2E2E;color:white;padding:20px;border-radius:10px;margin:5px;display:inline-block;text-decoration:none;font-weight:bold;}</style></head><body><h2>手機遙控器</h2><a href="/app?pkg=com.netflix.mediaclient" class="btn">NETFLIX</a><a href="/app?pkg=com.google.android.youtube" class="btn">YouTube</a><a href="/app?pkg=tw.gamer.baha" class="btn">動畫瘋</a><br><br><p>點擊可直接開啟電視上的影音 App</p></body></html>
+                      """.trimIndent()
+                      s.getOutputStream().apply { write(html.toByteArray()); flush() }
+                      s.close()
+                  } catch (e: Exception) {}
+              }
+
+              override fun onDestroy() { super.onDestroy(); serverSocket?.close() }
+          }
+          EOF
+          chmod +x gradlew || true
+          gradle wrapper
+          ./gradlew assembleRelease
+      - name: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: TV-Launcher
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
