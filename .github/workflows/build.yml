@@ -12,7 +12,9 @@ jobs:
           distribution: 'temurin'
       - name: setup gradle
         uses: gradle/actions/setup-gradle@v4
-      - name: setup and build
+        with:
+          gradle-version: 8.2
+      - name: build android app
         run: |
           mkdir -p app/src/main/java/com/example/mytvlauncher
           cat << 'EOF' > settings.gradle
@@ -222,7 +224,8 @@ jobs:
               override fun onDestroy() { super.onDestroy(); serverSocket?.close() }
           }
           EOF
-          gradle assembleRelease
+          gradle wrapper --gradle-version 8.2
+          ./gradlew assembleRelease
       - name: upload
         uses: actions/upload-artifact@v4
         with:
