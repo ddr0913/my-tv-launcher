@@ -5,7 +5,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: setup
+      - name: setup java
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - name: setup gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: setup and build
         run: |
           mkdir -p app/src/main/java/com/example/mytvlauncher
           cat << 'EOF' > settings.gradle
@@ -68,7 +75,6 @@ jobs:
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
-                  // 用程式碼動態建構極簡 UI 畫面，不依賴 XML
                   val root = LinearLayout(this).apply {
                       orientation = LinearLayout.HORIZONTAL
                       setBackgroundColor(Color.parseColor("#121212"))
@@ -216,11 +222,9 @@ jobs:
               override fun onDestroy() { super.onDestroy(); serverSocket?.close() }
           }
           EOF
-          chmod +x gradlew || true
-          gradle wrapper
-          ./gradlew assembleRelease
+          gradle assembleRelease
       - name: upload
         uses: actions/upload-artifact@v4
         with:
           name: TV-Launcher
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          path: app/build/outputs/apk/release/*.apk
