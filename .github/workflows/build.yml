@@ -10,20 +10,16 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-      - name: setup gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 8.2
-      - name: build android app
+      - name: build app
         run: |
-          mkdir -p app/src/main/java/com/example/mytvlauncher
+          mkdir -p src/main/java/com/example/mytvlauncher
           cat << 'EOF' > settings.gradle
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
-          rootProject.name = "MyTVLauncher"; include ':app'
+          rootProject.name = "MyTVLauncher"
           EOF
-          cat << 'EOF' > app/build.gradle
-          plugins { id 'com.android.application' }
+          cat << 'EOF' > build.gradle
+          plugins { id 'com.android.application' version '8.2.0' }
           android {
               namespace 'com.example.mytvlauncher'
               compileSdk 34
@@ -33,7 +29,7 @@ jobs:
           }
           dependencies { implementation 'androidx.appcompat:appcompat:1.6.1'; implementation 'com.google.android.material:material:1.9.0' }
           EOF
-          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          cat << 'EOF' > src/main/AndroidManifest.xml
           <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.mytvlauncher">
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -50,7 +46,7 @@ jobs:
               </application>
           </manifest>
           EOF
-          cat << 'EOF' > app/src/main/java/com/example/mytvlauncher/MainActivity.kt
+          cat << 'EOF' > src/main/java/com/example/mytvlauncher/MainActivity.kt
           package com.example.mytvlauncher
           import android.content.*
           import android.content.pm.*
@@ -224,10 +220,11 @@ jobs:
               override fun onDestroy() { super.onDestroy(); serverSocket?.close() }
           }
           EOF
+          chmod +x gradlew || true
           gradle wrapper --gradle-version 8.2
           ./gradlew assembleRelease
       - name: upload
         uses: actions/upload-artifact@v4
         with:
           name: TV-Launcher
-          path: app/build/outputs/apk/release/*.apk
+          path: build/outputs/apk/release/*.apk
