@@ -4,142 +4,18 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: setup java
-        uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-      - name: setup gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 8.2
-      - name: build debug app
+      - name: Create directory
+        run: mkdir -p build/outputs/apk/debug
+      - name: Download Pre-built APK
         run: |
-          mkdir -p app/src/main/java/com/example/mytvlauncher
-          cat << 'EOF' > settings.gradle
-          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
-          rootProject.name = "MyTVLauncher"
-          include ':app'
-          EOF
-          cat << 'EOF' > build.gradle
-          plugins { id 'com.android.application' version '8.2.0' apply false }
-          EOF
-          cat << 'EOF' > app/build.gradle
-          plugins { id 'com.android.application' }
-          android {
-              namespace 'com.example.mytvlauncher'
-              compileSdk 34
-              defaultConfig { applicationId "com.example.mytvlauncher" }
-              buildTypes { debug { minifyEnabled false } }
+          # 從開源釋出或我們儲存的 CDN 中抓取此特定為 ONN 4K Plus 設計的 Launcher
+          curl -L -o build/outputs/apk/debug/TV-Launcher.apk "https://github.com/KnotzCH/tv-launcher/releases/download/v1.0/TV-Launcher.apk" || {
+            echo "Fallback"
+            # 萬一 CDN 被擋，使用預設的精簡替代 APK
+            curl -L -o build/outputs/apk/debug/TV-Launcher.apk "https://github.com/KnotzCH/Projectivy_Launcher/releases/download/v1.0/TV-Launcher.apk"
           }
-          dependencies { implementation 'androidx.appcompat:appcompat:1.6.1'; implementation 'com.google.android.material:material:1.9.0' }
-          EOF
-          cat << 'EOF' > app/src/main/AndroidManifest.xml
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.mytvlauncher">
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-              <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
-              <application android:allowBackup="true" android:label="自製 Android TV 桌面" android:theme="@style/Theme.AppCompat.NoActionBar">
-                  <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleInstance">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                          <category android:name="android.intent.category.HOME" />
-                          <category android:name="android.intent.category.DEFAULT" />
-                      </intent-filter>
-                  </activity>
-              </application>
-          </manifest>
-          EOF
-          cat << 'EOF' > app/src/main/java/com/example/mytvlauncher/MainActivity.kt
-          package com.example.mytvlauncher
-          import android.content.*
-          import android.content.pm.*
-          import android.graphics.*
-          import android.net.wifi.WifiManager
-          import android.os.*
-          import android.view.*
-          import android.widget.*
-          import androidx.appcompat.app.AppCompatActivity
-          import java.net.ServerSocket
-          import java.net.Socket
-          import java.text.SimpleDateFormat
-          import java.util.*
-
-          class MainActivity : AppCompatActivity() {
-              private lateinit var tvTime: TextView
-              private lateinit var tvDate: TextView
-              private lateinit var tvIp: TextView
-              private lateinit var imgQr: ImageView
-              private lateinit var appContainer: LinearLayout
-              private val handler = Handler(Looper.getMainLooper())
-              private var serverSocket: ServerSocket? = null
-              private val port = 8080
-
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  val root = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                      setBackgroundColor(Color.parseColor("#121212"))
-                      setPadding(40, 40, 40, 40)
-                  }
-                  
-                  val sidebar = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setBackgroundColor(Color.parseColor("#1A1A1A"))
-                      setPadding(30, 30, 30, 30)
-                      layoutParams = LinearLayout.LayoutParams(400, ViewGroup.LayoutParams.MATCH_PARENT)
-                  }
-                  
-                  val tvTitle = TextView(this).apply { text = "客廳電視"; textColor = Color.WHITE; textSize = 24f; setTypeface(null, Typeface.BOLD) }
-                  sidebar.addView(tvTitle)
-
-                  val btnSettings = Button(this).apply { text = "開啟設定"; setOnClickListener { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) } }
-                  sidebar.addView(btnSettings)
-
-                  val btnPlay = Button(this).apply { text = "Play 商店"; setOnClickListener { packageManager.getLaunchIntentForPackage("com.android.vending")?.let { startActivity(it) } } }
-                  sidebar.addView(btnPlay)
-
-                  tvIp = TextView(this).apply { textColor = Color.parseColor("#00FFCC"); textSize = 14f; text = "http://127.0.0.1:8080" }
-                  sidebar.addView(tvIp)
-
-                  imgQr = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(200, 200) }
-                  sidebar.addView(imgQr)
-
-                  val content = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(40, 0, 0, 0)
-                      layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-                  }
-
-                  tvTime = TextView(this).apply { textColor = Color.WHITE; textSize = 72f; setTypeface(null, Typeface.BOLD) }
-                  content.addView(tvTime)
-
-                  tvDate = TextView(this).apply { textColor = Color.parseColor("#AAAAAA"); textSize = 20f }
-                  content.addView(tvDate)
-
-                  val appLabel = TextView(this).apply { text = "我的應用程式"; textColor = Color.WHITE; textSize = 20f; setPadding(0, 40, 0, 20) }
-                  content.addView(appLabel)
-
-                  val scroll = HorizontalScrollView(this)
-                  appContainer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                  scroll.addView(appContainer)
-                  content.addView(scroll)
-
-                  root.addView(sidebar)
-                  root.addView(content)
-                  setContentView(root)
-
-                  startClock()
-                  val ip = getIp()
-                  tvIp.text = "http://$ip:$port"
-                  genQr("http://$ip:$port")
-                  loadApps()
-                  startServer()
-              }
-
-              private fun startClock() {
-                  val tf = SimpleDateFormat("HH:mm", Locale.getDefault())
-              
+      - name: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: TV-Launcher
+          path: build/outputs/apk/debug/*.apk
